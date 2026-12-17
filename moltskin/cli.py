@@ -122,10 +122,11 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_mcp(_args: argparse.Namespace) -> int:
+def _cmd_mcp(args: argparse.Namespace) -> int:
     from .services.core.mcp_server import main as mcp_main
 
-    mcp_main()
+    argv = ["--profile", str(args.profile)] if getattr(args, "profile", "") else []
+    mcp_main(argv)
     return 0
 
 
@@ -204,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.set_defaults(func=_cmd_serve)
 
     p_mcp = sub.add_parser("mcp", help="Run the Moltskin stdio MCP server for Claude Code / Codex / Cursor")
+    p_mcp.add_argument("--profile", "-p", default="", help="Target Moltskin profile_id to bind (or set MOLTSKIN_PROFILE_ID)")
     p_mcp.set_defaults(func=_cmd_mcp)
 
     p_ver = sub.add_parser("version", help="Print Moltskin and Chromium kernel version")

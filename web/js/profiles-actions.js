@@ -98,6 +98,8 @@ function openRowMenu(anchor, id) {
     <button data-cmd="sync-pull" data-id="${id}" ${running ? "disabled" : ""}>${icon("import")}从团队云盘拉取</button>` : ""}
     <button data-cmd="randomize-chromium" data-id="${id}" ${running ? "disabled" : ""}>${icon("shuffle")}重新生成自洽画像</button>
     <div class="sep"></div>
+    <button data-cmd="copy-mcp-prompt" data-id="${id}">${icon("copy")}复制 MCP 接入提示词</button>
+    <div class="sep"></div>
     <button data-cmd="trash" data-id="${id}">${icon("trash")}移入回收站</button>`;
   openPop(anchor, html, { align: "right" });
 }
@@ -127,6 +129,7 @@ pop.addEventListener("click", async (e) => {
   if (cmd === "hibernate" && typeof window.hibernateWindowById === "function") return window.hibernateWindowById(id);
   if (cmd === "toggle-pin-resident" && typeof window.togglePinResidentById === "function") return window.togglePinResidentById(id);
   if (cmd === "duplicate") return duplicateProfile(id);
+  if (cmd === "copy-mcp-prompt") return copyProfileMcpPrompt(id);
   if (cmd === "export-one") return exportProfiles([id]);
   if (cmd === "export-mskin") return window.openBundleExportModal?.(id);
   if (cmd === "sync-push") return window.teamSyncPushProfile?.(id);
@@ -314,6 +317,15 @@ async function duplicateProfile(id) {
     toast(`已复制：${data.name}`);
     await refresh();
   } catch (err) { toast(err.message, true); }
+}
+async function copyProfileMcpPrompt(id) {
+  try {
+    const data = await api(`/profiles/${encodeURIComponent(id)}/mcp-prompt`, { method: "POST", body: JSON.stringify({}) });
+    await navigator.clipboard.writeText(data.prompt || "");
+    toast("已复制 MCP 接入提示词，粘贴给 AI Agent 即可完成配置");
+  } catch (err) {
+    toast(`复制 MCP 接入提示词失败：${err.message}`, true);
+  }
 }
 async function trashProfile(id) {
   const p = state.profiles.find((x) => x.id === id);

@@ -16,7 +16,7 @@
 | `moltskin kernels [--json]` | 列出本地已安装及可下载的 Moltskin Chromium 内核版本与能力数 |
 | `moltskin launch [--profile NAME] [--proxy URL] [--os auto\|macos\|windows\|linux\|android\|ios] [--headless] [--badge TEXT] [--json]` | 无需启动守护进程，直接拉起一个独立隐身 Chromium 环境并输出 `cdp_url` / `ws_url` |
 | `moltskin serve [--host 127.0.0.1] [--port 8765]` | 启动本地 Moltskin FastAPI 面板与控制服务 |
-| `moltskin mcp` | 启动 stdio MCP 服务端（等价于 `moltskin-mcp`），供 Claude Code / Codex / Cursor 接入 |
+| `moltskin mcp --profile pf_...` | 启动绑定单个环境的 stdio MCP 服务端（等价于 `moltskin-mcp --profile pf_...`；必须通过参数或 `MOLTSKIN_PROFILE_ID` 传入 profile），供 Claude Code / Codex / Cursor 接入 |
 | `moltskin browser <args...>` | 转发至下文的 `moltskin-browser` 命令 |
 | `moltskin version [--json]` | 查看 Moltskin 版本、已安装的 Chromium 版本与能力探针数 |
 

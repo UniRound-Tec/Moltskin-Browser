@@ -20,6 +20,7 @@ from ..core import (
     config,
     db,
     launcher,
+    mcp_prompt,
     memory_governor,
     profile_defaults,
     recycle,
@@ -431,6 +432,36 @@ def create_profile(payload: NewProfile):
 @router.get("/api/v1/profiles/{profile_id}")
 def get_profile(profile_id: str):
     return {"data": serialize_profile(get_profile_row(profile_id))}
+
+
+@router.post("/api/v1/profiles/{profile_id}/mcp-prompt")
+def create_mcp_prompt(profile_id: str, request: Request):
+    """Mint a per-profile scoped MCP token and return a copy-paste agent setup prompt."""
+    auth_ctx = getattr(request.state, "auth", None)
+    if auth_ctx is not None and not auth_ctx.is_master and "admin" not in auth_ctx.scopes:
+        raise HTTPException(
+            403,
+            detail={"code": "SCOPE_DENIED", "message": "仅主 Token 或管理员 Token 可生成 MCP 接入提示词"},
+        )
+    row = get_profile_row(profile_id)
+    issued = security.create_scoped_token(
+        f"MCP prompt · {row['name']} ({profile_id})",
+        list(mcp_prompt.MCP_PROFILE_SCOPES),
+        profile_ids=[profile_id],
+    )
+    command, base_args = mcp_prompt.resolve_mcp_command()
+    api_url = str(request.base_url).rstrip("/")
+    payload = mcp_prompt.build_mcp_prompt(
+        profile_id=profile_id,
+        profile_name=str(row["name"] or profile_id),
+        api_url=api_url,
+        token=issued["token"],
+        command=command,
+        base_args=base_args,
+    )
+    payload["token_id"] = issued["id"]
+    payload["token_prefix"] = issued["token_prefix"]
+    return {"data": payload}
 
 
 _RUNTIME_FIELDS = (*ChromiumWindowSettings.model_fields, "local_fonts")

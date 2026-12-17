@@ -74,8 +74,8 @@ Use Moltskin directly as a **profile-isolated stealth Chromium backend** for cod
 - **Auto Dual-Mode Agent Control (`--mode auto` · `fast` / `human`)**: Shared across both the built-in Side Agent and external Agents (`moltskin-browser` CLI / MCP / SDK) — runs normal tasks & forms in **`fast` mode** (`119 ms` headless / `152 ms` headed 25-round form median; `284 ms` / `328 ms` with `140 ms` async wait vs `~455 ms` on `ego-browser 0.6.4.33`; 4-window parallel snapshot `12 ms`) while automatically engaging **`human` biometric trajectories & keystroke cadence** on social media and high-risk commerce/payment/login pages. See the [reproducible benchmark](#reproducible-external-ai-agent-control-benchmark-moltskin-browser-vs-ego-lite).
 - **Claude Code / Codex / Cursor via MCP** *(isolated cookies, per-profile proxy & zero-`Runtime.enable` page control)*:
   ```bash
-  claude mcp add moltskin -- uvx --from moltskin moltskin-mcp
-  # Or point Codex (~/.codex/config.toml) / Cursor (mcp.json) at `uvx --from moltskin moltskin-mcp`
+  claude mcp add moltskin -- uvx --from moltskin moltskin-mcp --profile pf_...
+  # Or point Codex (~/.codex/config.toml) / Cursor (mcp.json) at `uvx --from moltskin moltskin-mcp --profile pf_...`
   ```
 - **Playwright / `browser-use` / Stagehand via CDP** *(3 lines, zero daemon required)*:
   ```bash
@@ -305,23 +305,25 @@ Drive isolated Moltskin profiles directly from **Google Antigravity**, **Claude 
 
 ### 2. MCP Server (`moltskin-mcp`)
 
-Connect **Google Antigravity**, **Claude Code**, **OpenAI Codex (GPT)**, **Cursor**, or **Claude Desktop** directly via the published PyPI package (`uvx --from moltskin moltskin-mcp`) or local [`mcp_server.py`](moltskin/services/core/mcp_server.py):
+Connect **Google Antigravity**, **Claude Code**, **OpenAI Codex (GPT)**, **Cursor**, or **Claude Desktop** directly via the published PyPI package (`uvx --from moltskin moltskin-mcp`) or local [`mcp_server.py`](moltskin/services/core/mcp_server.py).
+
+> **Per-profile binding is required**: `moltskin-mcp` refuses to start unless a target profile is passed with `--profile pf_...` or `MOLTSKIN_PROFILE_ID=pf_...`. In the Moltskin panel, open an environment's **More actions** menu and click **Copy MCP setup prompt** to get a ready-to-paste agent prompt with the exact command, a scoped token restricted to that profile, and the `--profile` argument already filled in.
 
 ```bash
-# Claude Code (auto-discovers running Moltskin port & api.token)
-claude mcp add moltskin -- uvx --from moltskin moltskin-mcp
+# Claude Code (replace pf_... with the target profile id from the panel)
+claude mcp add moltskin -- uvx --from moltskin moltskin-mcp --profile pf_...
 ```
 
 <details>
 <summary><strong>Codex / Cursor / Claude Desktop Configuration &amp; Built-In MCP Tools (63)</strong></summary>
 
-> **Token-Budget Tip**: `moltskin-mcp` registers all 63 structured tools for plug-and-play MCP clients. For long multi-step coding-agent sessions where context window budget matters, prefer the [`moltskin-browser` CLI](#1-token-efficient-cli--skill-moltskin-browser-recommended-for-long-sessions) (heredoc batch scripts + compact `@N` snapshots, zero upfront MCP tool-schema overhead).
+> **Token-Budget Tip**: `moltskin-mcp` registers all 63 structured tools when unbound, and trims them to single-profile tools once bound via `--profile`. For long multi-step coding-agent sessions where context window budget matters, prefer the [`moltskin-browser` CLI](#1-token-efficient-cli--skill-moltskin-browser-recommended-for-long-sessions) (heredoc batch scripts + compact `@N` snapshots, zero upfront MCP tool-schema overhead).
 
 #### OpenAI Codex (`~/.codex/config.toml`)
 ```toml
 [mcp_servers.moltskin]
 command = "uvx"
-args = ["--from", "moltskin", "moltskin-mcp"]
+args = ["--from", "moltskin", "moltskin-mcp", "--profile", "pf_..."]
 ```
 
 #### Cursor / Claude Desktop (`mcp.json`)
@@ -330,7 +332,8 @@ args = ["--from", "moltskin", "moltskin-mcp"]
   "mcpServers": {
     "moltskin": {
       "command": "uvx",
-      "args": ["--from", "moltskin", "moltskin-mcp"]
+      "args": ["--from", "moltskin", "moltskin-mcp", "--profile", "pf_..."],
+      "env": { "MOLTSKIN_PROFILE_ID": "pf_..." }
     }
   }
 }

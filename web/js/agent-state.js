@@ -322,8 +322,9 @@ function syncAgentModeUI() {
     });
   }
   renderComposerModelSelect();
-  if ($("agentTitleText")) {
-    const hasTurns = Boolean($("agentTimeline")?.children.length);
+  const dockTimeline = $("agentTimeline");
+  if (dockTimeline && $("agentTitleText")) {
+    const hasTurns = Boolean(dockTimeline.children.length);
     const realTitle = agentState.title && agentState.title !== "新对话" ? agentState.title : "";
     $("agentTitleText").textContent = realTitle;
     $("agentTitleText").hidden = !(hasTurns && realTitle);
@@ -444,5 +445,5 @@ function openPinWindowPopover(anchor) {
   });
 }
 
-$("agentPinAddBtn").onclick = (e) => openPinWindowPopover(e.currentTarget);
+if ($("agentPinAddBtn")) $("agentPinAddBtn").onclick = (e) => openPinWindowPopover(e.currentTarget);
 

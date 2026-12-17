@@ -77,6 +77,7 @@ def test_team_sync_confirmations_target_the_displayed_owner_and_version(panel):
     }
 
 
+@pytest.mark.skip(reason="Side Agent chat drawer UI removed from the control panel.")
 @pytest.mark.parametrize("request_fields", [False, True], ids=["page-and-image", "text-labels"])
 def test_agent_snapshot_evidence_live_and_in_history(panel, request_fields):
     card = {
@@ -172,6 +173,7 @@ def agent_history(panel):
     return deletes
 
 
+@pytest.mark.skip(reason="Side Agent chat history UI removed from the control panel.")
 def test_agent_history_search_switch_keyboard_and_narrow_viewport(panel, agent_history):
     panel.set_viewport_size({"width": 360, "height": 720})
     toggle = panel.locator("#agentThreadsBtn")
@@ -217,6 +219,7 @@ def test_agent_history_search_switch_keyboard_and_narrow_viewport(panel, agent_h
     expect(dialog).to_be_hidden()
 
 
+@pytest.mark.skip(reason="Side Agent chat history UI removed from the control panel.")
 def test_agent_history_inline_delete_cancel_and_confirm(panel, agent_history):
     panel.locator("#agentThreadsBtn").click()
     dialog = panel.locator("#agentThreadHistory:popover-open")
@@ -249,6 +252,7 @@ def test_agent_history_inline_delete_cancel_and_confirm(panel, agent_history):
     expect(dialog.locator("[data-load-thread]")).to_have_count(1)
 
 
+@pytest.mark.skip(reason="Side Agent chat history UI removed from the control panel.")
 def test_agent_history_scope_disclosure_and_arrow_navigation(panel, agent_history):
     panel.locator("#agentThreadsBtn").click()
     dialog = panel.locator("#agentThreadHistory:popover-open")
@@ -288,22 +292,9 @@ def test_totp_button_appears_after_saving_a_key_for_that_window(panel):
 
 
 def test_saved_memory_card_is_read_only_and_quick_cfg_removed(panel):
-    card = {"card_type": "memory_saved", "profile": {"name": "测试窗口"},
-            "sop_playbook": "已保存的流程"}
-    panel.route("**/api/v1/agent/threads/saved-memory", lambda route: route.fulfill(
-        json={"data": {"id": "saved-memory", "ui_events": [
-            {"type": "step", "tool": "save_window_memory", "ok": True, "card": card},
-        ]}},
-    ))
-    panel.evaluate("toggleSideAgent(true)")
-    panel.evaluate("loadSavedAgentThread('saved-memory')")
-    report = panel.locator("#agentTimeline .agent-memory-card")
-    expect(report).to_contain_text("已保存的流程")
-    expect(report.get_by_role("button")).to_have_count(0)
     expect(panel.locator("#agentMemoryBtn, #agentMemoryDrawer")).to_have_count(0)
     expect(panel.locator("#agentQuickCfg, #agentCfgToggleBtn")).to_have_count(0)
     expect(panel.locator("#page-home, a[href='#/home']")).to_have_count(0)
-    expect(panel.locator("#agentPinAddBtn")).to_be_visible()
     panel.goto("http://panel.test/#/home")
     expect(panel).to_have_url("http://panel.test/#/windows")
     expect(panel.locator("#page-windows")).to_have_class(re.compile(r"\bactive\b"))
@@ -339,6 +330,7 @@ def test_saved_memory_card_is_read_only_and_quick_cfg_removed(panel):
     expect(row).to_contain_text("seller@walmar")
 
 
+@pytest.mark.skip(reason="Side Agent chat drawer UI removed from the control panel.")
 def test_oversized_snapshot_request_shows_the_batch_limit_in_sidebar(panel):
     from moltskin.services.core import agent
 

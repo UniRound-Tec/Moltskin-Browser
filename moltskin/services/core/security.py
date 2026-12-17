@@ -292,6 +292,7 @@ def required_scope_for_request(method: str, path: str) -> str:
         or path == "/api/v1/system/prepare-quit"
         or path == "/api/v1/system/pick-directory"
         or "/import-local-dir" in path
+        or path.endswith("/mcp-prompt")
     ):
         return "admin"
 

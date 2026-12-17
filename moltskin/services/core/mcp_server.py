@@ -16,6 +16,7 @@ import base64
 import hmac
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 from typing import Any
@@ -139,26 +140,159 @@ def _request(method: str, path: str, **kwargs: Any) -> Any:
     return body.get("data", body)
 
 
+PROFILE_ENV = "MOLTSKIN_PROFILE_ID"
+_PROFILE_ID_RE = re.compile(r"^pf_[A-Za-z0-9_-]+$")
+
+# Tools kept when `moltskin-mcp` is bound to one environment. Global/multi-profile
+# management tools are removed at startup so each MCP connection only sees and
+# operates on its bound profile.
+SINGLE_PROFILE_TOOL_NAMES: frozenset[str] = frozenset({
+    "list_profiles",
+    "get_profile",
+    "update_profile",
+    "trash_profile",
+    "launch_profile",
+    "stop_profile",
+    "profile_status",
+    "verify_profile",
+    "run_self_test",
+    "reset_fingerprint",
+    "parse_proxy_text",
+    "test_proxy",
+    "get_direct_ip",
+    "assign_profile_proxy",
+    "align_profile_proxy",
+    "get_cookies",
+    "set_cookies",
+    "set_profile_extensions",
+    "list_pages",
+    "new_page",
+    "close_page",
+    "navigate_page",
+    "navigate_history",
+    "wait_for_page",
+    "snapshot_page",
+    "move_mouse",
+    "click_page",
+    "hover_page",
+    "drag_page",
+    "scroll_page",
+    "fill_page",
+    "press_key",
+    "evaluate_page",
+    "screenshot_page",
+    "get_profile_totp",
+    "autofill_profile_login",
+    "paste_as_human",
+    "warmup_profile",
+    "upload_file_to_page",
+    "stage_social_media",
+    "schedule_social_post",
+    "batch_schedule_social_posts",
+    "list_social_calendar",
+})
+
+
+def bound_profile_id() -> str:
+    """Return the profile id this MCP server is pinned to, or an empty string."""
+    return os.environ.get(PROFILE_ENV, "").strip()
+
+
+def resolve_profile_id(profile_id: str = "", *, tool: str = "") -> str:
+    """Resolve the target profile and enforce the single-profile binding.
+
+    When `MOLTSKIN_PROFILE_ID` is configured, callers may omit `profile_id`
+    (auto-injected) or pass the same id; any other profile is rejected.
+    """
+    requested = str(profile_id or "").strip()
+    bound = bound_profile_id()
+    if bound:
+        if requested and requested != bound:
+            raise RuntimeError(
+                f"PROFILE_ACL_DENIED: this MCP server is bound to profile {bound}; "
+                f"access to profile {requested} is denied"
+            )
+        return bound
+    if requested:
+        return requested
+    raise RuntimeError(
+        f"PROFILE_REQUIRED: {tool or 'this tool'} requires profile_id. "
+        "Start moltskin-mcp with `--profile pf_...` or set MOLTSKIN_PROFILE_ID=pf_...."
+    )
+
+
+def _require_unbound(tool: str) -> None:
+    bound = bound_profile_id()
+    if bound:
+        raise RuntimeError(
+            f"PROFILE_ACL_DENIED: `{tool}` is unavailable because this MCP server is bound to profile {bound}"
+        )
+
+
+def _resolve_profile_ids(profile_ids: list[str] | None, *, tool: str) -> list[str]:
+    requested = [str(p).strip() for p in (profile_ids or []) if str(p).strip()]
+    bound = bound_profile_id()
+    if bound:
+        denied = [p for p in requested if p != bound]
+        if denied:
+            raise RuntimeError(
+                f"PROFILE_ACL_DENIED: this MCP server is bound to profile {bound}; "
+                f"access to profiles {', '.join(denied)} is denied"
+            )
+        return [bound]
+    if not requested:
+        raise RuntimeError(
+            f"PROFILE_REQUIRED: {tool} requires at least one profile id "
+            "(or bind one via `--profile pf_...` / MOLTSKIN_PROFILE_ID)."
+        )
+    return requested
+
+
+def bound_profile_tool_names(all_names: list[str] | set[str]) -> list[str]:
+    """Return the exposed tool names for a profile-bound MCP server."""
+    return [name for name in sorted(all_names) if name in SINGLE_PROFILE_TOOL_NAMES]
+
+
+def _apply_profile_binding(profile_id: str) -> None:
+    clean = str(profile_id or "").strip()
+    if not _PROFILE_ID_RE.fullmatch(clean):
+        raise ValueError(f"invalid profile_id {clean!r}; expected a Moltskin profile id like pf_...")
+    os.environ[PROFILE_ENV] = clean
+    try:
+        current = list(mcp._tool_manager.list_tools())
+    except Exception:  # noqa: BLE001 - keep module importable for direct function tests
+        current = []
+    for tool in current:
+        if tool.name not in SINGLE_PROFILE_TOOL_NAMES:
+            try:
+                mcp.remove_tool(tool.name)
+            except Exception:  # noqa: BLE001
+                pass
+
+
 mcp = MCPServer(
     "moltskin",
     instructions=(
         "Moltskin manages isolated anti-detect browser environments built on patched Moltskin Chromium "
         "(10 orthogonal C++ subsystem patches 0001..0010). Every profile has its own OS process, user_data_dir, coherent hardware "
         "fingerprint, and optional authenticated HTTP/HTTPS/SOCKS5 proxy bridge.\n"
+        "IMPORTANT: `moltskin-mcp` must be started with a target profile: `--profile pf_...` or "
+        "`MOLTSKIN_PROFILE_ID=pf_...` (omitting it is a startup error). Once bound, every profile-scoped "
+        "tool automatically targets that profile (you may omit `profile_id`), other profile ids are rejected, "
+        "and multi-profile/global management tools are hidden.\n"
         "Typical workflow:\n"
-        "1. Discover or create an environment (`list_profiles`, `create_profile`), optionally binding a raw "
+        "1. Discover the bound environment (`list_profiles`), optionally binding a raw "
         "vendor/curl proxy snippet via `assign_profile_proxy` or `proxy_text`.\n"
         "2. Start the window (`launch_profile`), then inspect & drive pages stealthily (`navigate_page`, "
         "`snapshot_page`, `wait_for_page`, `click_page`, `hover_page`, `fill_page`, `upload_file_to_page`, "
         "`scroll_page`, `press_key`, `navigate_history`, `evaluate_page`, `screenshot_page`).\n"
         "3. Push AI-generated videos/images and captions directly into the Social Calendar (`stage_social_media`, "
-        "`schedule_social_post`, `batch_schedule_social_posts`, `list_social_calendar`, `run_social_calendar_task`), "
+        "`schedule_social_post`, `batch_schedule_social_posts`, `list_social_calendar`), "
         "which automatically attaches media to Studio upload inputs via stealth DOM.setFileInputFiles.\n"
         "4. `snapshot_page` runs in an isolated world (zero Runtime.enable) and redacts password values; "
         "`screenshot_page` returns a native MCP Image block for visual inspection.\n"
-        "5. Least-privilege auth: pass a scoped `MOLTSKIN_TOKEN` (`msk_...`, minted via POST /api/v1/auth/tokens "
-        "with scopes such as `read-only`, `browser-control`, `cookies`, `evaluate`, `vault`, `update` and optional "
-        "`profile_ids` ACL) instead of the master token whenever connecting untrusted or third-party agents."
+        "5. Least-privilege auth: the one-click prompt in the Moltskin panel mints a scoped `MOLTSKIN_TOKEN` "
+        "(`msk_...`) restricted to this single profile; keep using that token instead of the master token."
     ),
 )
 
@@ -195,13 +329,18 @@ def list_profiles(
             "order": order,
         },
     )
-    return data["items"]
+    items = data["items"]
+    bound = bound_profile_id()
+    if bound:
+        items = [item for item in items if item.get("id") == bound]
+    return items
 
 
 @mcp.tool()
-def get_profile(profile_id: str) -> dict[str, Any]:
-    """Get one profile, including its fingerprint preview and proxy binding."""
-    return _request("GET", f"/profiles/{profile_id}")
+def get_profile(profile_id: str = "") -> dict[str, Any]:
+    """Get the bound profile (or an explicit profile_id), including its fingerprint preview and proxy binding."""
+    pid = resolve_profile_id(profile_id, tool="get_profile")
+    return _request("GET", f"/profiles/{pid}")
 
 
 @mcp.tool()
@@ -227,6 +366,7 @@ def create_profile(
     `discord`, `linkedin`, `telegram`, `pinterest`, `amazon`), encrypted login credentials,
     Base32/`otpauth://` 2FA TOTP secret, and raw `proxy_text`.
     """
+    _require_unbound("create_profile")
     body: dict[str, Any] = {
         "name": name,
         "engine": "chromium",
@@ -273,7 +413,7 @@ def create_profile(
 
 @mcp.tool()
 def update_profile(
-    profile_id: str,
+    profile_id: str = "",
     name: str | None = None,
     remark: str | None = None,
     group_id: str | None = None,
@@ -285,6 +425,7 @@ def update_profile(
     browser_timezone: str | None = None,
 ) -> dict[str, Any]:
     """Update metadata, startup tabs, or locale/timezone on a stopped profile."""
+    pid = resolve_profile_id(profile_id, tool="update_profile")
     payload: dict[str, Any] = {}
     for key, val in (
         ("name", name),
@@ -299,61 +440,75 @@ def update_profile(
     ):
         if val is not None:
             payload[key] = val
-    return _request("PATCH", f"/profiles/{profile_id}", json=payload)
+    return _request("PATCH", f"/profiles/{pid}", json=payload)
 
 
 @mcp.tool()
-def trash_profile(profile_id: str) -> dict[str, Any]:
-    """Move a stopped profile to the recycle bin while preserving its local login data."""
-    return _request("POST", f"/profiles/{profile_id}/trash")
+def trash_profile(profile_id: str = "") -> dict[str, Any]:
+    """Move the stopped bound profile to the recycle bin while preserving its local login data."""
+    pid = resolve_profile_id(profile_id, tool="trash_profile")
+    return _request("POST", f"/profiles/{pid}/trash")
 
 
 @mcp.tool()
-def launch_profile(profile_id: str) -> dict[str, Any]:
-    """Launch a profile window. Returns session metadata."""
-    return _request("POST", f"/profiles/{profile_id}/launch")
+def launch_profile(profile_id: str = "") -> dict[str, Any]:
+    """Launch the bound profile window. Returns session metadata."""
+    pid = resolve_profile_id(profile_id, tool="launch_profile")
+    return _request("POST", f"/profiles/{pid}/launch")
 
 
 @mcp.tool()
-def stop_profile(profile_id: str) -> dict[str, Any]:
-    """Stop a running profile and snapshot its live cookies."""
-    return _request("POST", f"/profiles/{profile_id}/stop")
+def stop_profile(profile_id: str = "") -> dict[str, Any]:
+    """Stop the running bound profile and snapshot its live cookies."""
+    pid = resolve_profile_id(profile_id, tool="stop_profile")
+    return _request("POST", f"/profiles/{pid}/stop")
 
 
 @mcp.tool()
-def profile_status(profile_id: str) -> dict[str, Any]:
-    """Get the live running status and active session info of a profile."""
-    return _request("GET", f"/profiles/{profile_id}/status")
+def profile_status(profile_id: str = "") -> dict[str, Any]:
+    """Get the live running status and active session info of the bound profile."""
+    pid = resolve_profile_id(profile_id, tool="profile_status")
+    return _request("GET", f"/profiles/{pid}/status")
 
 
 @mcp.tool()
-def verify_profile(profile_id: str) -> dict[str, Any]:
+def verify_profile(profile_id: str = "") -> dict[str, Any]:
     """Compare Moltskin Chromium runtime readings with the configured fingerprint and verify proxy alignment."""
-    return _request("POST", f"/profiles/{profile_id}/verify")
+    pid = resolve_profile_id(profile_id, tool="verify_profile")
+    return _request("POST", f"/profiles/{pid}/verify")
 
 
 @mcp.tool()
-def run_self_test(profile_id: str) -> dict[str, Any]:
-    """Open CreepJS in Moltskin Chromium and return a screenshot URL plus extracted report."""
-    return _request("POST", f"/profiles/{profile_id}/self-test")
+def run_self_test(profile_id: str = "") -> dict[str, Any]:
+    """Open CreepJS in the bound Moltskin Chromium profile and return a screenshot URL plus extracted report."""
+    pid = resolve_profile_id(profile_id, tool="run_self_test")
+    return _request("POST", f"/profiles/{pid}/self-test")
 
 
 @mcp.tool()
-def reset_fingerprint(profile_id: str, os_family: str = "auto") -> dict[str, Any]:
-    """Generate a new coherent Chromium fingerprint bundle for a stopped profile, keeping cookies."""
-    return _request("POST", f"/profiles/{profile_id}/randomize-chromium", json={"os_family": os_family})
+def reset_fingerprint(profile_id: str = "", os_family: str = "auto") -> dict[str, Any]:
+    """Generate a new coherent Chromium fingerprint bundle for the stopped profile, keeping cookies."""
+    pid = resolve_profile_id(profile_id, tool="reset_fingerprint")
+    return _request("POST", f"/profiles/{pid}/randomize-chromium", json={"os_family": os_family})
 
 
 @mcp.tool()
 def sync_profile_state(
-    target_profile_id: str,
-    source_profile_id: str,
+    target_profile_id: str = "",
+    source_profile_id: str = "",
     parts: str = "cookies,storage",
 ) -> dict[str, Any]:
-    """Copy cookies, LocalStorage, and IndexedDB from source_profile_id to target_profile_id (both stopped)."""
+    """Copy cookies, LocalStorage, and IndexedDB from source_profile_id to target_profile_id (both stopped, same bound profile)."""
+    target = resolve_profile_id(target_profile_id, tool="sync_profile_state(target_profile_id)")
+    source = resolve_profile_id(source_profile_id, tool="sync_profile_state(source_profile_id)")
+    if target != source and bound_profile_id():
+        raise RuntimeError(
+            f"PROFILE_ACL_DENIED: this MCP server is bound to profile {target}; "
+            f"cannot sync from {source}"
+        )
     return _request(
         "POST",
-        f"/profiles/{target_profile_id}/sync-from/{source_profile_id}",
+        f"/profiles/{target}/sync-from/{source}",
         params={"parts": parts},
     )
 
@@ -407,7 +562,7 @@ def get_direct_ip(refresh: bool = False, channel: str = "ipinfo") -> dict[str, A
 
 @mcp.tool()
 def assign_profile_proxy(
-    profile_id: str,
+    profile_id: str = "",
     mode: str = "custom",
     proxy_text: str = "",
     proxy_id: str = "",
@@ -427,6 +582,7 @@ def assign_profile_proxy(
     - `mode="custom"`: Pass raw `proxy_text` (e.g. `美国\\ncurl -U "user:pass" -x "host:port" ...`)
       or explicit `protocol`/`host`/`port`/`username`/`password` to upsert and bind in one step.
     """
+    pid = resolve_profile_id(profile_id, tool="assign_profile_proxy")
     payload: dict[str, Any] = {
         "mode": mode,
         "channel": channel,
@@ -450,13 +606,14 @@ def assign_profile_proxy(
                     "password": password or None,
                 }
             )
-    return _request("PUT", f"/profiles/{profile_id}/proxy", json=payload)
+    return _request("PUT", f"/profiles/{pid}/proxy", json=payload)
 
 
 @mcp.tool()
-def align_profile_proxy(profile_id: str) -> dict[str, Any]:
-    """Probe a profile's bound proxy and align its `browser_timezone` and `browser_language` to the exit IP."""
-    return _request("POST", f"/profiles/{profile_id}/align-proxy")
+def align_profile_proxy(profile_id: str = "") -> dict[str, Any]:
+    """Probe the bound profile's proxy and align its `browser_timezone` and `browser_language` to the exit IP."""
+    pid = resolve_profile_id(profile_id, tool="align_profile_proxy")
+    return _request("POST", f"/profiles/{pid}/align-proxy")
 
 
 @mcp.tool()
@@ -501,28 +658,37 @@ def check_proxy(proxy_id: str, channel: str = "ipinfo") -> dict[str, Any]:
 
 
 @mcp.tool()
-def get_cookies(profile_id: str, domain: str = "") -> dict[str, Any]:
-    """Read a profile's cookies (live via CDP when running, or from disk when stopped)."""
-    return _request("GET", f"/profiles/{profile_id}/cookies", params={"domain": domain})
+def get_cookies(profile_id: str = "", domain: str = "") -> dict[str, Any]:
+    """Read the bound profile's cookies (live via CDP when running, or from disk when stopped)."""
+    pid = resolve_profile_id(profile_id, tool="get_cookies")
+    return _request("GET", f"/profiles/{pid}/cookies", params={"domain": domain})
 
 
 @mcp.tool()
-def set_cookies(profile_id: str, cookies_json: str, mode: str = "merge") -> dict[str, Any]:
-    """Import cookies into a stopped profile from JSON, Playwright storage_state, Hubstudio, or Netscape text."""
+def set_cookies(profile_id: str = "", cookies_json: str = "", mode: str = "merge") -> dict[str, Any]:
+    """Import cookies into the stopped bound profile from JSON, Playwright storage_state, Hubstudio, or Netscape text."""
     import json as _json
 
+    pid = resolve_profile_id(profile_id, tool="set_cookies")
     try:
         cookies = _json.loads(cookies_json)
         payload: dict[str, Any] = {"cookies": cookies, "mode": mode}
     except _json.JSONDecodeError:
         payload = {"text": cookies_json, "mode": mode}
-    return _request("PUT", f"/profiles/{profile_id}/cookies", json=payload)
+    return _request("PUT", f"/profiles/{pid}/cookies", json=payload)
 
 
 @mcp.tool()
-def copy_cookies(target_profile_id: str, source_profile_id: str) -> dict[str, Any]:
-    """Copy cookies from one profile to another (merge)."""
-    return _request("POST", f"/profiles/{target_profile_id}/cookies/copy-from/{source_profile_id}")
+def copy_cookies(target_profile_id: str = "", source_profile_id: str = "") -> dict[str, Any]:
+    """Copy cookies between profiles (merge); a profile-bound MCP server only allows its own profile."""
+    target = resolve_profile_id(target_profile_id, tool="copy_cookies(target_profile_id)")
+    source = resolve_profile_id(source_profile_id, tool="copy_cookies(source_profile_id)")
+    if target != source and bound_profile_id():
+        raise RuntimeError(
+            f"PROFILE_ACL_DENIED: this MCP server is bound to profile {target}; "
+            f"cannot copy cookies from {source}"
+        )
+    return _request("POST", f"/profiles/{target}/cookies/copy-from/{source}")
 
 
 @mcp.tool()
@@ -532,9 +698,10 @@ def list_extensions() -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-def set_profile_extensions(profile_id: str, extension_ids: list[str]) -> dict[str, Any]:
-    """Choose which extensions a stopped profile loads on next launch."""
-    return _request("PUT", f"/profiles/{profile_id}/extensions", json={"ids": extension_ids})
+def set_profile_extensions(profile_id: str = "", extension_ids: list[str] | None = None) -> dict[str, Any]:
+    """Choose which extensions the stopped bound profile loads on next launch."""
+    pid = resolve_profile_id(profile_id, tool="set_profile_extensions")
+    return _request("PUT", f"/profiles/{pid}/extensions", json={"ids": extension_ids or []})
 
 
 @mcp.tool()
@@ -624,55 +791,60 @@ def engine_info() -> dict[str, Any]:
 
 
 @mcp.tool()
-def list_pages(profile_id: str) -> list[dict[str, Any]]:
-    """List open tabs in a running Chromium profile."""
-    return _request("GET", f"/profiles/{profile_id}/pages")["pages"]
+def list_pages(profile_id: str = "") -> list[dict[str, Any]]:
+    """List open tabs in the running bound Chromium profile."""
+    pid = resolve_profile_id(profile_id, tool="list_pages")
+    return _request("GET", f"/profiles/{pid}/pages")["pages"]
 
 
 @mcp.tool()
-def new_page(profile_id: str, url: str = "about:blank") -> dict[str, Any]:
-    """Open a new tab in a running Chromium profile."""
-    return _request("POST", f"/profiles/{profile_id}/pages", json={"url": url})
+def new_page(profile_id: str = "", url: str = "about:blank") -> dict[str, Any]:
+    """Open a new tab in the running bound Chromium profile."""
+    pid = resolve_profile_id(profile_id, tool="new_page")
+    return _request("POST", f"/profiles/{pid}/pages", json={"url": url})
 
 
 @mcp.tool()
-def close_page(profile_id: str, target_id: str) -> dict[str, Any]:
-    """Close a tab by target_id in a running Chromium profile."""
-    return _request("DELETE", f"/profiles/{profile_id}/pages/{target_id}")
+def close_page(profile_id: str = "", target_id: str = "") -> dict[str, Any]:
+    """Close a tab by target_id in the running bound Chromium profile."""
+    pid = resolve_profile_id(profile_id, tool="close_page")
+    return _request("DELETE", f"/profiles/{pid}/pages/{target_id}")
 
 
 @mcp.tool()
 def navigate_page(
-    profile_id: str,
-    url: str,
+    profile_id: str = "",
+    url: str = "",
     target_id: str = "",
     wait_until: str = "load",
 ) -> dict[str, Any]:
-    """Navigate a tab in a running Chromium profile (wait_until: none|domcontentloaded|load)."""
+    """Navigate a tab in the running bound Chromium profile (wait_until: none|domcontentloaded|load)."""
+    pid = resolve_profile_id(profile_id, tool="navigate_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/navigate",
+        f"/profiles/{pid}/pages/navigate",
         json={"url": url, "target_id": target_id, "wait_until": wait_until},
     )
 
 
 @mcp.tool()
 def navigate_history(
-    profile_id: str,
+    profile_id: str = "",
     action: str = "back",
     target_id: str = "",
 ) -> dict[str, Any]:
     """Navigate browser history or reload a tab (`action`: `back`, `forward`, or `reload`)."""
+    pid = resolve_profile_id(profile_id, tool="navigate_history")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/history",
+        f"/profiles/{pid}/pages/history",
         json={"action": action, "target_id": target_id},
     )
 
 
 @mcp.tool()
 def wait_for_page(
-    profile_id: str,
+    profile_id: str = "",
     selector: str = "",
     text: str = "",
     url_contains: str = "",
@@ -684,9 +856,10 @@ def wait_for_page(
 
     `state`: `visible` (default), `attached`, or `hidden`.
     """
+    pid = resolve_profile_id(profile_id, tool="wait_for_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/wait",
+        f"/profiles/{pid}/pages/wait",
         json={
             "selector": selector,
             "text": text,
@@ -700,7 +873,7 @@ def wait_for_page(
 
 @mcp.tool()
 def snapshot_page(
-    profile_id: str,
+    profile_id: str = "",
     target_id: str = "",
     max_elements: int = 120,
     include_text: bool = True,
@@ -713,9 +886,10 @@ def snapshot_page(
     Supply requested_fields to locate literal labels in the page text and retrieve their context.
     Set scope="viewport" to limit controls to the visible area before applying max_elements.
     """
+    pid = resolve_profile_id(profile_id, tool="snapshot_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/snapshot",
+        f"/profiles/{pid}/pages/snapshot",
         json={
             "target_id": target_id,
             "max_elements": max_elements,
@@ -745,18 +919,19 @@ def _mcp_input_payload(
 
 @mcp.tool()
 def move_mouse(
-    profile_id: str,
-    x: float,
-    y: float,
+    profile_id: str = "",
+    x: float = 0.0,
+    y: float = 0.0,
     target_id: str = "",
     humanize: bool | None = None,
     input_mode: str = "auto",
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Move the mouse cursor to `(x, y)` (`input_mode`: `auto` selects biometric Fitts/Bézier on social/high-risk sites and `fast` on normal tasks; override with `human`/`fast` or `humanize`)."""
+    pid = resolve_profile_id(profile_id, tool="move_mouse")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/move",
+        f"/profiles/{pid}/pages/move",
         json=_mcp_input_payload(
             {"x": x, "y": y, "target_id": target_id, "speed": speed},
             humanize=humanize,
@@ -767,7 +942,7 @@ def move_mouse(
 
 @mcp.tool()
 def click_page(
-    profile_id: str,
+    profile_id: str = "",
     selector: str = "",
     x: float | None = None,
     y: float | None = None,
@@ -779,9 +954,10 @@ def click_page(
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Click an element (`CSS` or `text=...`) or `(x, y)` (`input_mode`: `auto` selects biometric on social/high-risk sites, `fast` on normal tasks; override with `human`/`fast` or `humanize`)."""
+    pid = resolve_profile_id(profile_id, tool="click_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/click",
+        f"/profiles/{pid}/pages/click",
         json=_mcp_input_payload(
             {
                 "selector": selector or None,
@@ -800,7 +976,7 @@ def click_page(
 
 @mcp.tool()
 def hover_page(
-    profile_id: str,
+    profile_id: str = "",
     selector: str = "",
     x: float | None = None,
     y: float | None = None,
@@ -810,9 +986,10 @@ def hover_page(
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Glide the cursor onto an element (`CSS` or `text=...`) or `(x, y)` to trigger hover menus/tooltips (`input_mode`: `auto`|`human`|`fast`)."""
+    pid = resolve_profile_id(profile_id, tool="hover_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/hover",
+        f"/profiles/{pid}/pages/hover",
         json=_mcp_input_payload(
             {
                 "selector": selector or None,
@@ -829,7 +1006,7 @@ def hover_page(
 
 @mcp.tool()
 def drag_page(
-    profile_id: str,
+    profile_id: str = "",
     source_selector: str = "",
     target_selector: str = "",
     source_x: float | None = None,
@@ -842,9 +1019,10 @@ def drag_page(
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Drag from `source_selector` / `(source_x, source_y)` to `target_selector` / `(target_x, target_y)` (`input_mode`: `auto`|`human`|`fast`)."""
+    pid = resolve_profile_id(profile_id, tool="drag_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/drag",
+        f"/profiles/{pid}/pages/drag",
         json=_mcp_input_payload(
             {
                 "source_selector": source_selector or None,
@@ -864,7 +1042,7 @@ def drag_page(
 
 @mcp.tool()
 def scroll_page(
-    profile_id: str,
+    profile_id: str = "",
     delta_x: float = 0.0,
     delta_y: float = 600.0,
     selector: str = "",
@@ -876,9 +1054,10 @@ def scroll_page(
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Scroll the page (or container `selector`; `delta_y > 0` scrolls down; `input_mode`: `auto`|`human`|`fast`)."""
+    pid = resolve_profile_id(profile_id, tool="scroll_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/scroll",
+        f"/profiles/{pid}/pages/scroll",
         json=_mcp_input_payload(
             {
                 "delta_x": delta_x,
@@ -897,9 +1076,9 @@ def scroll_page(
 
 @mcp.tool()
 def fill_page(
-    profile_id: str,
-    selector: str,
-    value: str,
+    profile_id: str = "",
+    selector: str = "",
+    value: str = "",
     target_id: str = "",
     clear: bool = True,
     submit: bool = False,
@@ -908,9 +1087,10 @@ def fill_page(
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Focus, clear via trusted key commands, and input text (`input_mode`: `auto` selects biometric keystroke cadence on social/high-risk sites and `fast` direct insert on normal tasks)."""
+    pid = resolve_profile_id(profile_id, tool="fill_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/fill",
+        f"/profiles/{pid}/pages/fill",
         json=_mcp_input_payload(
             {
                 "selector": selector,
@@ -928,17 +1108,18 @@ def fill_page(
 
 @mcp.tool()
 def press_key(
-    profile_id: str,
-    key: str,
+    profile_id: str = "",
+    key: str = "",
     target_id: str = "",
     humanize: bool | None = None,
     input_mode: str = "auto",
     speed: float = 1.0,
 ) -> dict[str, Any]:
     """Press a keyboard key (e.g. Enter, Tab, Escape, Backspace, ArrowDown, Space; `input_mode`: `auto`|`human`|`fast`)."""
+    pid = resolve_profile_id(profile_id, tool="press_key")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/press",
+        f"/profiles/{pid}/pages/press",
         json=_mcp_input_payload(
             {"key": key, "target_id": target_id, "speed": speed},
             humanize=humanize,
@@ -949,16 +1130,17 @@ def press_key(
 
 @mcp.tool()
 def evaluate_page(
-    profile_id: str,
-    expression: str,
+    profile_id: str = "",
+    expression: str = "",
     target_id: str = "",
     isolated: bool = False,
     await_promise: bool = True,
 ) -> dict[str, Any]:
     """Evaluate JavaScript in a running Chromium tab without enabling Runtime.enable."""
+    pid = resolve_profile_id(profile_id, tool="evaluate_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/evaluate",
+        f"/profiles/{pid}/pages/evaluate",
         json={
             "expression": expression,
             "target_id": target_id,
@@ -970,15 +1152,16 @@ def evaluate_page(
 
 @mcp.tool()
 def screenshot_page(
-    profile_id: str,
+    profile_id: str = "",
     target_id: str = "",
     full_page: bool = False,
     format: str = "png",
 ) -> Image:
     """Capture a visual screenshot of a running Chromium tab as a native MCP Image block."""
+    pid = resolve_profile_id(profile_id, tool="screenshot_page")
     res = _request(
         "POST",
-        f"/profiles/{profile_id}/pages/screenshot",
+        f"/profiles/{pid}/pages/screenshot",
         json={"target_id": target_id, "full_page": full_page, "format": format},
     )
     fmt = str(res.get("format") or ("jpeg" if format == "jpeg" else "png")).lower()
@@ -992,29 +1175,31 @@ def screenshot_page(
 
 
 @mcp.tool()
-def get_profile_totp(profile_id: str) -> dict[str, Any]:
-    """Generate the current 6-digit RFC 6238 2FA TOTP verification code for a profile."""
-    return _request("GET", f"/profiles/{profile_id}/totp")
+def get_profile_totp(profile_id: str = "") -> dict[str, Any]:
+    """Generate the current 6-digit RFC 6238 2FA TOTP verification code for the bound profile."""
+    pid = resolve_profile_id(profile_id, tool="get_profile_totp")
+    return _request("GET", f"/profiles/{pid}/totp")
 
 
 @mcp.tool()
 def autofill_profile_login(
-    profile_id: str,
+    profile_id: str = "",
     submit: bool = False,
     target_id: str = "",
 ) -> dict[str, Any]:
     """Detect visible username, password, or 2FA OTP inputs on the active page and human-type saved credentials."""
+    pid = resolve_profile_id(profile_id, tool="autofill_profile_login")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/autofill",
+        f"/profiles/{pid}/autofill",
         json={"submit": submit, "target_id": target_id},
     )
 
 
 @mcp.tool()
 def paste_as_human(
-    profile_id: str,
-    text: str,
+    profile_id: str = "",
+    text: str = "",
     selector: str = "",
     clear: bool = False,
     submit: bool = False,
@@ -1022,9 +1207,10 @@ def paste_as_human(
     speed: float = 1.2,
 ) -> dict[str, Any]:
     """Type clipboard/post text character-by-character with biometric keystroke cadence (avoids Ctrl+V paste events)."""
+    pid = resolve_profile_id(profile_id, tool="paste_as_human")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/paste-human",
+        f"/profiles/{pid}/paste-human",
         json={
             "text": text,
             "selector": selector,
@@ -1045,12 +1231,13 @@ def arrange_windows(
     columns: int = 0,
 ) -> dict[str, Any]:
     """Tile or cascade open browser windows (`layout`: `grid`, `horizontal`, or `cascade`)."""
+    pids = _resolve_profile_ids(profile_ids, tool="arrange_windows")
     return _request(
         "POST",
         "/windows/arrange",
         json={
             "layout": layout,
-            "profile_ids": profile_ids or [],
+            "profile_ids": pids,
             "screen_width": screen_width,
             "screen_height": screen_height,
             "columns": columns,
@@ -1070,12 +1257,13 @@ def broadcast_windows(
     submit: bool = False,
 ) -> dict[str, Any]:
     """Synchronize an action across multiple open windows (`navigate`, `paste_same`, `paste_unique`, `scroll`)."""
+    pids = _resolve_profile_ids(profile_ids, tool="broadcast_windows")
     return _request(
         "POST",
         "/synchronizer/broadcast",
         json={
             "action": action,
-            "profile_ids": profile_ids or [],
+            "profile_ids": pids,
             "url": url,
             "text": text,
             "texts_per_window": texts_per_window or [],
@@ -1088,15 +1276,16 @@ def broadcast_windows(
 
 @mcp.tool()
 def warmup_profile(
-    profile_id: str,
+    profile_id: str = "",
     preset: str = "social_global",
     urls: list[str] | None = None,
     dwell_seconds: float = 2.0,
 ) -> dict[str, Any]:
     """Run Cookie Robot warm-up (`social_global`, `ecommerce_us`, `tech_creator`, or custom `urls`) to build organic browsing history."""
+    pid = resolve_profile_id(profile_id, tool="warmup_profile")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/warmup",
+        f"/profiles/{pid}/warmup",
         json={"preset": preset, "urls": urls or [], "dwell_seconds": dwell_seconds},
     )
 
@@ -1163,8 +1352,8 @@ def _stage_local_or_remote_media(
 
 @mcp.tool()
 def upload_file_to_page(
-    profile_id: str,
-    file_paths: list[str],
+    profile_id: str = "",
+    file_paths: list[str] | None = None,
     selector: str = "input[type='file']",
     target_id: str = "",
 ) -> dict[str, Any]:
@@ -1172,10 +1361,11 @@ def upload_file_to_page(
 
     Works across React, Shadow DOM, and iframes (TikTok Studio, YouTube Studio, X, Instagram, Reddit).
     """
+    pid = resolve_profile_id(profile_id, tool="upload_file_to_page")
     return _request(
         "POST",
-        f"/profiles/{profile_id}/pages/upload",
-        json={"files": file_paths, "selector": selector, "target_id": target_id},
+        f"/profiles/{pid}/pages/upload",
+        json={"files": file_paths or [], "selector": selector, "target_id": target_id},
     )
 
 
@@ -1214,6 +1404,7 @@ def schedule_social_post(
     - Set `run_now=True` to immediately launch the profile in a time-slice, open the platform's creator upload page,
       inject the video/images into `<input type='file'>`, and human-type `content_body`.
     """
+    pid = resolve_profile_id(profile_id, tool="schedule_social_post")
     staged_urls: list[str] = list(media_urls or [])
     for fp in media_paths or []:
         if str(fp or "").strip():
@@ -1229,7 +1420,7 @@ def schedule_social_post(
             "title": title,
             "content_body": content_body,
             "media_urls": staged_urls,
-            "profile_id": profile_id or None,
+            "profile_id": pid,
             "platform": platform,
             "scheduled_at": scheduled_at,
             "target_url": target_url,
@@ -1258,9 +1449,12 @@ def batch_schedule_social_posts(
 
     Each element in `items` supports `{title, content_body, media_paths: [...], media_urls: [...], scheduled_at?, profile_id?, platform?}`.
     """
+    pid = resolve_profile_id(profile_id, tool="batch_schedule_social_posts")
     normalized_items: list[dict[str, Any]] = []
     for raw in items:
         entry = dict(raw)
+        entry_pid = str(entry.get("profile_id") or "").strip()
+        entry["profile_id"] = resolve_profile_id(entry_pid, tool="batch_schedule_social_posts") if entry_pid else pid
         urls = list(entry.get("media_urls") or [])
         for fp in entry.pop("media_paths", None) or []:
             if str(fp or "").strip():
@@ -1274,7 +1468,7 @@ def batch_schedule_social_posts(
         "/social-ops/calendar/batch",
         json={
             "items": normalized_items,
-            "profile_id": profile_id or None,
+            "profile_id": pid,
             "platform": platform,
             "start_at": start_at,
             "interval_minutes": interval_minutes,
@@ -1291,22 +1485,42 @@ def list_social_calendar(
     status: str = "all",
 ) -> list[dict[str, Any]]:
     """List scheduled or completed social posts and warm-up tasks in the Social Calendar (`month`: `YYYY-MM`)."""
-    params: dict[str, Any] = {"domain": "social", "status": status}
+    pid = resolve_profile_id(profile_id, tool="list_social_calendar")
+    params: dict[str, Any] = {"domain": "social", "status": status, "profile_id": pid}
     if month:
         params["month"] = month
-    if profile_id:
-        params["profile_id"] = profile_id
     return _request("GET", "/social-ops/calendar", params=params)
 
 
 @mcp.tool()
 def run_social_calendar_task(task_id: str) -> dict[str, Any]:
     """Immediately execute a scheduled Social Calendar task inside a managed time-slice (attaches media & types caption)."""
+    _require_unbound("run_social_calendar_task")
     return _request("POST", f"/social-ops/calendar/{task_id}/run", json={})
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Console entry point for `moltskin-mcp` (stdio MCP server)."""
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="moltskin-mcp", description="Moltskin stdio MCP server (bound to one profile)")
+    parser.add_argument(
+        "--profile",
+        "-p",
+        default="",
+        help="Target Moltskin profile_id to bind (required unless MOLTSKIN_PROFILE_ID is set).",
+    )
+    args = parser.parse_args(argv)
+    profile_id = (args.profile or os.environ.get(PROFILE_ENV, "")).strip()
+    if not profile_id:
+        parser.error(
+            "missing required profile: pass `--profile pf_...` or set MOLTSKIN_PROFILE_ID=pf_... "
+            "(在 Moltskin 面板的环境菜单中点击「复制 MCP 接入提示词」可一键获得完整配置)"
+        )
+    try:
+        _apply_profile_binding(profile_id)
+    except ValueError as exc:
+        parser.error(str(exc))
     mcp.run(transport="stdio")
 
 

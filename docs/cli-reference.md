@@ -19,7 +19,7 @@ Installing `moltskin` (`pip install moltskin` or from source) provides three ent
 | `moltskin kernels [--json]` | List installed and downloadable Moltskin Chromium kernels with native capability counts |
 | `moltskin launch [--profile NAME] [--proxy URL] [--os auto\|macos\|windows\|linux\|android\|ios] [--headless] [--badge TEXT] [--json]` | Launch a standalone profile-isolated stealth Chromium instance without running the daemon, printing `cdp_url` and `ws_url` |
 | `moltskin serve [--host 127.0.0.1] [--port 8765]` | Run the local Moltskin FastAPI control panel and REST API |
-| `moltskin mcp` | Start the stdio MCP server (equivalent to `moltskin-mcp`) |
+| `moltskin mcp --profile pf_...` | Start the stdio MCP server bound to one profile (equivalent to `moltskin-mcp --profile pf_...`; profile is required via flag or `MOLTSKIN_PROFILE_ID`) |
 | `moltskin browser <args...>` | Forward arguments to `moltskin-browser` below |
 | `moltskin version [--json]` | Print Moltskin package version, resolved Chromium kernel version, and native capability count |
 

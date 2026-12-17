@@ -74,8 +74,8 @@
 - **快慢双模自适应 AI 操控（`--mode auto` · `fast` / `human`）**：内置右侧 AI 与外部 Agent（`moltskin-browser` CLI / MCP / SDK）共用同一套底层引擎——常规网页、文档与表单自动走 **`fast` 极速模式**（25 轮实测中位数：无头表单 `119 ms` / 可视窗口 `152 ms`，含 `140 ms` 异步等待全程 `284 ms` / `328 ms` vs `ego-browser 0.6.4.33` `~455 ms`；4 窗口并发快照 `12 ms`），遇到社媒与高风控电商/支付/登录页自动切换 **`human` 生物特征轨迹与拟人击键**；随时可用 `--fast` / `--human` 显式覆盖。详见[可复现表单对比实测](#外部-ai-agent-操控对比实测moltskin-browser-vs-ego-lite可一键复现)。
 - **给 Claude Code / Codex / Cursor 接入隐身 MCP 浏览器** *(独立 Cookie、专属代理与零 `Runtime.enable` 隔离世界操控)*：
   ```bash
-  claude mcp add moltskin -- uvx --from moltskin moltskin-mcp
-  # Codex (~/.codex/config.toml) 与 Cursor (mcp.json) 同样直接填写 `uvx --from moltskin moltskin-mcp`
+  claude mcp add moltskin -- uvx --from moltskin moltskin-mcp --profile pf_...
+  # Codex (~/.codex/config.toml) 与 Cursor (mcp.json) 同样直接填写 `uvx --from moltskin moltskin-mcp --profile pf_...`
   ```
 - **3 行 CDP 直连 Playwright / `browser-use` / Stagehand** *(免桌面、免 daemon)*：
   ```bash
@@ -304,11 +304,13 @@ Moltskin 同时支持**外部 AI Coding Agent 直接驱动隔离浏览器**，�
 
 ### 2. MCP 服务（`moltskin-mcp`）
 
-通过标准 MCP 协议将 **Google Antigravity、Claude Code、OpenAI Codex（GPT）、Cursor、Claude Desktop** 一行接入已发布的 PyPI 包（`uvx --from moltskin moltskin-mcp`）或本地 [`mcp_server.py`](../../moltskin/services/core/mcp_server.py)：
+通过标准 MCP 协议将 **Google Antigravity、Claude Code、OpenAI Codex（GPT）、Cursor、Claude Desktop** 一行接入已发布的 PyPI 包（`uvx --from moltskin moltskin-mcp`）或本地 [`mcp_server.py`](../../moltskin/services/core/mcp_server.py)。
+
+> **必须传入目标环境**：`moltskin-mcp` 启动时必须通过 `--profile pf_...` 或环境变量 `MOLTSKIN_PROFILE_ID=pf_...` 指定唯一环境，否则会拒绝启动。在 Moltskin 面板中打开某个环境的「更多操作」菜单，点击「复制 MCP 接入提示词」，即可一键获得给 AI Agent 的完整配置提示（命令、该环境专属受限 Token 与 `--profile` 参数都已填好）。
 
 ```bash
-# Claude Code 一行接入（自动读取本地运行端口与 api.token）
-claude mcp add moltskin -- uvx --from moltskin moltskin-mcp
+# Claude Code 一行接入（把 pf_... 替换为面板中的环境 ID）
+claude mcp add moltskin -- uvx --from moltskin moltskin-mcp --profile pf_...
 ```
 
 <details>
@@ -318,7 +320,7 @@ claude mcp add moltskin -- uvx --from moltskin moltskin-mcp
 ```toml
 [mcp_servers.moltskin]
 command = "uvx"
-args = ["--from", "moltskin", "moltskin-mcp"]
+args = ["--from", "moltskin", "moltskin-mcp", "--profile", "pf_..."]
 ```
 
 #### Cursor / Claude Desktop（`mcp.json`）
@@ -327,7 +329,8 @@ args = ["--from", "moltskin", "moltskin-mcp"]
   "mcpServers": {
     "moltskin": {
       "command": "uvx",
-      "args": ["--from", "moltskin", "moltskin-mcp"]
+      "args": ["--from", "moltskin", "moltskin-mcp", "--profile", "pf_..."],
+      "env": { "MOLTSKIN_PROFILE_ID": "pf_..." }
     }
   }
 }

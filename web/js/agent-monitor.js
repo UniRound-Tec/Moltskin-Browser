@@ -449,7 +449,9 @@ function _armMonitorStreamIdle(pid, ms = 45000) {
   if (!st) return;
   clearTimeout(st.idleTimer);
   st.idleTimer = setTimeout(() => {
-    if (isProfileAiActing(pid)) {
+    // Keep previews live while the right dock is open on this window.
+    const shownInDock = agentState.open && !agentState.monitorHiddenByUser && agentState.windowFrames.has(pid);
+    if (isProfileAiActing(pid) || shownInDock) {
       _armMonitorStreamIdle(pid, 30000);
       return;
     }
@@ -537,8 +539,8 @@ async function ensureMonitorLiveStream(pid) {
     };
     ws.onclose = () => {
       if (curSt.ws === ws) curSt.ws = null;
-      if (isProfileAiActing(pid)) {
-        curSt.retryTimer = setTimeout(() => ensureMonitorLiveStream(pid), 450);
+      if (isProfileAiActing(pid) || (agentState.open && !agentState.monitorHiddenByUser && agentState.windowFrames.has(pid))) {
+        curSt.retryTimer = setTimeout(() => ensureMonitorLiveStream(pid), 700);
       }
     };
     ws.onerror = () => {};
@@ -546,8 +548,8 @@ async function ensureMonitorLiveStream(pid) {
     const curSt = agentMonitorStreams.get(pid);
     if (!curSt) return;
     curSt.connecting = false;
-    if (isProfileAiActing(pid)) {
-      curSt.retryTimer = setTimeout(() => ensureMonitorLiveStream(pid), 550);
+    if (isProfileAiActing(pid) || (agentState.open && !agentState.monitorHiddenByUser && agentState.windowFrames.has(pid))) {
+      curSt.retryTimer = setTimeout(() => ensureMonitorLiveStream(pid), 900);
     }
   }
 }
@@ -754,36 +756,30 @@ function syncRunningWindowsToMonitor() {
     }
   }
 
-  // 2) Only auto-add windows when AI/automation is actively operating them (capped at 4 frames)
+  // 2) Show every running browser profile in the right dock's multi-window panel.
   if (!agentState.monitorHiddenByUser) {
-    for (const p of state.profiles) {
-      if (p.status === "running" && isProfileAiActing(p.id) && !agentState.windowFrames.has(p.id)) {
-        if (agentState.windowFrames.size >= 4) {
-          let evicted = false;
-          for (const [oldPid] of agentState.windowFrames) {
-            if (!isProfileAiActing(oldPid) && !agentState.pinnedIds.includes(oldPid)) {
-              teardownMonitorStream(oldPid);
-              agentState.windowFrames.delete(oldPid);
-              evicted = true;
-              break;
-            }
-          }
-          if (!evicted) break;
-        }
+    const running = state.profiles
+      .filter((p) => p.status === "running")
+      .sort((a, b) => profileSeq(a.id) - profileSeq(b.id));
+    for (const p of running) {
+      if (!agentState.windowFrames.has(p.id)) {
         agentState.windowFrames.set(p.id, {
           profile: { ...p, seq: profileSeq(p.id) },
           preview_image: "",
         });
-        ensureMonitorLiveStream(p.id);
         changed = true;
       }
+      ensureMonitorLiveStream(p.id);
     }
   }
 
+  const emptyEl = $("agentMonitorEmpty");
   if (!agentState.windowFrames.size) {
-    $("agentLiveMonitor").hidden = true;
+    if ($("agentLiveMonitor")) $("agentLiveMonitor").hidden = true;
+    if (emptyEl) emptyEl.hidden = false;
     return;
   }
+  if (emptyEl) emptyEl.hidden = true;
   if (agentState.windowFrames.size === 1) {
     agentState.monitorGrid = false;
   } else if (agentState.windowFrames.size >= 2 && !agentState.userChoseSingle) {
@@ -793,7 +789,7 @@ function syncRunningWindowsToMonitor() {
     const firstKey = agentState.windowFrames.keys().next().value;
     if (firstKey) agentState.activeMonitorPid = firstKey;
   }
-  if (changed || (!$("agentLiveMonitor").hidden && agentState.windowFrames.size)) {
+  if (changed || !$("agentLiveMonitor")?.hidden || agentState.windowFrames.size) {
     renderAgentMonitor();
   }
 }
@@ -845,10 +841,14 @@ function syncAgentMonitorChrome() {
 
 function renderAgentMonitor() {
   const wrap = $("agentLiveMonitor");
+  const emptyEl = $("agentMonitorEmpty");
   if (!agentState.windowFrames.size) {
-    wrap.hidden = true;
+    if (wrap) wrap.hidden = true;
+    if (emptyEl) emptyEl.hidden = false;
     return;
   }
+  if (emptyEl) emptyEl.hidden = true;
+  if (!wrap) return;
   wrap.hidden = false;
   const entries = [...agentState.windowFrames.entries()];
   const multi = entries.length > 1;
@@ -878,10 +878,10 @@ function renderAgentMonitor() {
           removeWindowFromRightMonitor(closeBtn.dataset.monClose);
           return;
         }
-        agentState.activeMonitorPid = btn.dataset.monPid;
-        agentState.monitorGrid = false;
-        agentState.userChoseSingle = true;
-        renderAgentMonitor();
+        const pid = btn.dataset.monPid;
+        if (!pid) return;
+        agentState.activeMonitorPid = pid;
+        openLiveViewport(pid);
       };
     });
   }
@@ -921,16 +921,10 @@ function renderAgentMonitor() {
             removeWindowFromRightMonitor(closeBtn.dataset.monClose);
             return;
           }
-          const openBtn = e.target.closest("[data-mon-open]");
-          if (openBtn) {
-            e.stopPropagation();
-            openLiveViewport(openBtn.dataset.monOpen);
-            return;
-          }
-          agentState.activeMonitorPid = cell.dataset.monFocus;
-          agentState.monitorGrid = false;
-          agentState.userChoseSingle = true;
-          renderAgentMonitor();
+          const pid = cell.dataset.monFocus;
+          if (!pid) return;
+          agentState.activeMonitorPid = pid;
+          openLiveViewport(pid);
         };
       });
     } else {

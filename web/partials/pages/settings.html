@@ -929,21 +929,11 @@
             </div>
           </div>
           <div class="panel">
-            <div class="panel-head"><span class="help-card-head"><span class="help-card-ico" aria-hidden="true"><svg class="i"><use href="#i-layers"/></svg></span>AI 多窗口中控与群控同步</span></div>
-            <div class="panel-body" style="color:var(--muted);line-height:1.7">
-              <p style="margin:0">按 <kbd class="mono">⌘J</kbd> 拉出右侧 AI 中控，可为每个窗口单独保存账号人设，并用一句话同时指挥多个窗口写不重样草稿。也可以在顶栏打开「同步器」将主控窗口操作镜像至被控窗口，或运行自动养号积累浏览记录。</p>
-              <div class="help-card-foot">
-                <button class="btn small" type="button" id="helpOpenAgentBtn"><svg class="i" aria-hidden="true"><use href="#i-panel-open"/></svg>打开 AI 中控</button>
-                <button class="btn small" type="button" data-goto="windows">前往浏览器窗口</button>
-              </div>
-            </div>
-          </div>
-          <div class="panel">
             <div class="panel-head"><span class="help-card-head"><span class="help-card-ico" aria-hidden="true"><svg class="i"><use href="#i-shield"/></svg></span>指纹实测与 Claude / Codex MCP</span></div>
             <div class="panel-body" style="color:var(--muted);line-height:1.7">
               <p style="margin:0">在任意指纹窗口中打开 <a class="runtime-link" href="/runtime.html" target="_blank" rel="noopener">当前浏览器实测页</a> 可核对请求头与硬件读数。外部编程智能体（Claude Code、Codex、Cursor）可通过内置 MCP Server 调用全部 57 个无痕操控工具：</p>
               <div class="help-cmd">
-                <code class="mono" id="helpMcpCmd" translate="no">claude mcp add moltskin -- .venv/bin/python moltskin/services/core/mcp_server.py</code>
+                <code class="mono" id="helpMcpCmd" translate="no">claude mcp add moltskin -- .venv/bin/python moltskin/services/core/mcp_server.py --profile pf_...</code>
                 <button class="btn small" type="button" id="helpCopyMcpBtn"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>复制</button>
               </div>
             </div>

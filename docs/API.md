@@ -32,6 +32,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/engine
 | POST | `/profiles/{id}/cleanup/{cleanup_id}` | Retry only the recorded directory removal |
 | DELETE | `/profiles/{id}?delete_data=true` | Permanently delete an active-list entry (without the flag, keep the directory) |
 | POST | `/profiles/{id}/duplicate` | Duplicate with a new fingerprint |
+| POST | `/profiles/{id}/mcp-prompt` | Mint a single-profile scoped MCP token and return a copy-paste Agent setup prompt/config (admin/master only) |
 | POST | `/profiles/{id}/reset-fingerprint` | New fingerprint, keep cookies |
 | POST | `/profiles/{id}/launch` | Launch |
 | POST | `/profiles/{id}/stop` | Stop |
@@ -637,11 +638,11 @@ Optional commercial or community extensions registered via `moltskin/services/co
 
 ## MCP Server (Claude Code / Codex / Claude Desktop / Cursor)
 
-Start `Moltskin.app` or `python run.py`, then point your MCP client at `moltskin/services/core/mcp_server.py` (auto-discovers `./data` and `~/Library/Application Support/Moltskin` on macOS):
+Start `Moltskin.app` or `python run.py`, then point your MCP client at `moltskin/services/core/mcp_server.py` (auto-discovers `./data` and `~/Library/Application Support/Moltskin` on macOS). A target profile is **required** via `--profile pf_...` or `MOLTSKIN_PROFILE_ID=pf_...`; once bound, profile-scoped tools auto-target it, reject other profile ids, and global/multi-profile tools are hidden. `POST /api/v1/profiles/{id}/mcp-prompt` mints a profile-scoped token and returns the prompt/config shown by the panel's **Copy MCP setup prompt** menu action:
 
 ```bash
 # Claude Code
-claude mcp add moltskin -- /path/to/Moltskin/.venv/bin/python /path/to/Moltskin/moltskin/services/core/mcp_server.py
+claude mcp add moltskin -- /path/to/Moltskin/.venv/bin/python /path/to/Moltskin/moltskin/services/core/mcp_server.py --profile pf_...
 ```
 
 ```json
@@ -649,7 +650,12 @@ claude mcp add moltskin -- /path/to/Moltskin/.venv/bin/python /path/to/Moltskin/
   "mcpServers": {
     "moltskin": {
       "command": "/path/to/Moltskin/.venv/bin/python",
-      "args": ["/path/to/Moltskin/moltskin/services/core/mcp_server.py"]
+      "args": ["/path/to/Moltskin/moltskin/services/core/mcp_server.py", "--profile", "pf_..."],
+      "env": {
+        "MOLTSKIN_PROFILE_ID": "pf_...",
+        "MOLTSKIN_API": "http://127.0.0.1:8765",
+        "MOLTSKIN_TOKEN": "msk_..."
+      }
     }
   }
 }

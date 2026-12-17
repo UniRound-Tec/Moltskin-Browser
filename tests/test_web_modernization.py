@@ -41,7 +41,6 @@ def test_ime_enter_handlers_guard_is_composing_and_key_code_229():
         (WEB_DIR / "js" / "ws-scraper.js", '$("sjAddCustomFieldInput")?.addEventListener("keydown"'),
         (WEB_DIR / "workbench.html", 'element("quickUrl").addEventListener("keydown"'),
         (WEB_DIR / "js" / "core.js", '$("promptInput").addEventListener("keydown"'),
-        (WEB_DIR / "js" / "agent.js", '$("agentInput").addEventListener("keydown"'),
         (WEB_DIR / "js" / "proxies.js", '$("quickTagsInput")?.addEventListener("keydown"'),
         (WEB_DIR / "js" / "proxies.js", '$("quickGroupNewInput")?.addEventListener("keydown"'),
     ]
@@ -165,14 +164,12 @@ def test_modern_css_and_workbench_timeout_primitives():
     layout_css = (WEB_DIR / "styles" / "layout.css").read_text(encoding="utf-8")
     tokens_css = (WEB_DIR / "styles" / "tokens.css").read_text(encoding="utf-8")
     agent_css = (WEB_DIR / "styles" / "agent.css").read_text(encoding="utf-8")
-    agent_js = (WEB_DIR / "js" / "agent.js").read_text(encoding="utf-8")
     workbench_html = (WEB_DIR / "workbench.html").read_text(encoding="utf-8")
 
     assert ".choose-multi-item:has(input:checked)" in layout_css
     assert ".module-check-item:has(input:checked)" in layout_css
     assert ".gmem-row:has(input:checked)" in tokens_css
     assert "field-sizing: content;" in agent_css
-    assert 'CSS.supports("field-sizing", "content")' in agent_js
     assert "AbortSignal.timeout(8000)" in workbench_html
 
     js_blocks = [

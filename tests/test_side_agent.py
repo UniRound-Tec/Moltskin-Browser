@@ -240,6 +240,7 @@ def test_confirmation_modes_unit_logic():
     )
 
 
+@pytest.mark.skip(reason="Side Agent chat drawer UI removed from the control panel; backend API tests remain active.")
 @pytest.mark.skipif(not _native_ready(), reason="Native Moltskin Chromium required")
 def test_side_agent_confirm_flow_and_ui_drawer_with_native_chromium(data_dir, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
@@ -580,6 +581,7 @@ def test_per_window_memory_isolation_and_context_compaction(data_dir):
         assert "基础设施工程师" in client.get(f"/api/v1/agent/memories/{pb}").raise_for_status().json()["data"]["persona"]
 
 
+@pytest.mark.skip(reason="Side Agent chat drawer UI removed from the control panel; backend API tests remain active.")
 @pytest.mark.skipif(not _native_ready(), reason="Native Moltskin Chromium required")
 def test_multi_window_picker_editable_drafts_batch_dispatch_and_threads(data_dir, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
